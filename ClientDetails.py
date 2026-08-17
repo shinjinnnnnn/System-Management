@@ -3,20 +3,17 @@ from tabulate import tabulate
 
 # Whitelist valid column names to protect against SQL Injection and typos
 ALLOWED_COLUMNS = {
-    "client_name",
+    "client",
     "company_name",
-    "email",
-    "contact_number",
-    "system_cost",
-    "coverage_cost",
-    "inclusion_cost",
-    "payment_method",
+    "modes_of_contact",
+    "system_type",
+    "system_name",
 }
 
 
 def get_db_connection():
     return mysql.connector.connect(
-        host="localhost", user="root", password="", database="clientManagement"
+        host="localhost", user="root", password="", database="clientmanagement"
     )
 
 
@@ -26,10 +23,10 @@ def reset_ids():
 
     # Re-sequence all existing rows starting from 1
     cursor.execute("SET @count = 0;")
-    cursor.execute("UPDATE clients_details SET ID = (@count := @count + 1);")
+    cursor.execute("UPDATE client_details SET ID = (@count := @count + 1);")
 
     # Reset auto-increment counter to max(ID) + 1
-    cursor.execute("ALTER TABLE clients_details AUTO_INCREMENT = 1;")
+    cursor.execute("ALTER TABLE client_details AUTO_INCREMENT = 1;")
 
     conn.commit()
     cursor.close()
@@ -38,22 +35,19 @@ def reset_ids():
 
 def client_details():
     print("\n--- ADD CLIENT ---")
-    name = input("Enter Client Full Name: ")
-    company = input("Enter Client's Company: ")
-    email = input("Enter Email: ")
-    contactNumber = input("Enter Contact Number: ")
-    systemCost = input("Enter System Cost: ")
-    coverageCost = input("Enter Coverage Cost: ")
-    inclusionCost = input("Enter Inclusion Cost: ")
-    paymentmethod = input("Enter Payment Method: ")
+    client = input("Enter Client Full Name: ")
+    company_name = input("Enter Client's Company: ")
+    modes_of_contact = input("Enter Modes of Contact (e.g. Email/Phone): ")
+    system_type = input("Enter System Type: ")
+    system_name = input("Enter System Name: ")
 
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute(
-        """INSERT INTO clients_details 
-        (client_name, company_name, email, contact_number, system_cost, coverage_cost, inclusion_cost, payment_method) 
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
-        (name, company, email, contactNumber, systemCost, coverageCost, inclusionCost, paymentmethod),
+        """INSERT INTO client_details 
+        (client, company_name, modes_of_contact, system_type, system_name) 
+        VALUES (%s, %s, %s, %s, %s)""",
+        (client, company_name, modes_of_contact, system_type, system_name),
     )
     conn.commit()
     cursor.close()
@@ -65,7 +59,7 @@ def client_edit():
     client_view()
     print("\n--- EDIT CLIENT ---")
     client_id = input("Enter Client ID to edit: ")
-    editing = input("Select what you want to edit (e.g. email, contact_number): ")
+    editing = input("Select what you want to edit (e.g. modes_of_contact, system_type): ")
     edits = [item.strip() for item in editing.split(",")]
 
     conn = get_db_connection()
@@ -75,7 +69,7 @@ def client_edit():
         if col in ALLOWED_COLUMNS:
             new_data = input(f"Enter New {col}: ")
             cursor.execute(
-                f"UPDATE clients_details SET {col} = %s WHERE ID = %s",
+                f"UPDATE client_details SET {col} = %s WHERE ID = %s",
                 (new_data, client_id),
             )
         else:
@@ -95,7 +89,7 @@ def client_delete():
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute(
-        "DELETE FROM clients_details WHERE ID = %s", (client_id,)
+        "DELETE FROM client_details WHERE ID = %s", (client_id,)
     )
     conn.commit()
     cursor.close()
@@ -110,7 +104,7 @@ def client_view():
     print("\n--- VIEW CLIENTS ---")
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
-    cursor.execute("SELECT * FROM clients_details")
+    cursor.execute("SELECT * FROM client_details")
     rows = cursor.fetchall()
     cursor.close()
     conn.close()
