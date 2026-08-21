@@ -1,7 +1,10 @@
+from flask import Blueprint, jsonify, request
 import mysql.connector
-from tabulate import tabulate
 
-# Whitelist valid column names to protect against SQL Injection and typos
+# Blueprint registered at /clients in main.py
+client_bp = Blueprint("client_bp", __name__)
+
+# Whitelist valid column names to protect against SQL Injection
 ALLOWED_COLUMNS = {
     "client",
     "company_name",
@@ -33,75 +36,9 @@ def reset_ids():
     conn.close()
 
 
-def client_details():
-    print("\n--- ADD CLIENT ---")
-    client = input("Enter Client Full Name: ")
-    company_name = input("Enter Client's Company: ")
-    modes_of_contact = input("Enter Modes of Contact (e.g. Email/Phone): ")
-    system_type = input("Enter System Type: ")
-    system_name = input("Enter System Name: ")
-
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute(
-        """INSERT INTO client_details 
-        (client, company_name, modes_of_contact, system_type, system_name) 
-        VALUES (%s, %s, %s, %s, %s)""",
-        (client, company_name, modes_of_contact, system_type, system_name),
-    )
-    conn.commit()
-    cursor.close()
-    conn.close()
-    print("Client successfully added!")
-
-
-def client_edit():
-    client_view()
-    print("\n--- EDIT CLIENT ---")
-    client_id = input("Enter Client ID to edit: ")
-    editing = input("Select what you want to edit (e.g. modes_of_contact, system_type): ")
-    edits = [item.strip() for item in editing.split(",")]
-
-    conn = get_db_connection()
-    cursor = conn.cursor()
-
-    for col in edits:
-        if col in ALLOWED_COLUMNS:
-            new_data = input(f"Enter New {col}: ")
-            cursor.execute(
-                f"UPDATE client_details SET {col} = %s WHERE ID = %s",
-                (new_data, client_id),
-            )
-        else:
-            print(f"Skipped invalid column: '{col}'")
-
-    conn.commit()
-    cursor.close()
-    conn.close()
-    print("Client details updated!")
-
-
-def client_delete():
-    client_view()
-    print("\n--- DELETE CLIENT ---")
-    client_id = input("Enter Client ID to delete: ")
-
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute(
-        "DELETE FROM client_details WHERE ID = %s", (client_id,)
-    )
-    conn.commit()
-    cursor.close()
-    conn.close()
-
-    # Re-sequence IDs after committing the deletion
-    reset_ids()
-    print("Client deleted successfully and IDs reordered!")
-
-
-def client_view():
-    print("\n--- VIEW CLIENTS ---")
+# GET /clients — Retrieve all client records
+@client_bp.route("/", methods=["GET"])
+def get_clients():
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
     cursor.execute("SELECT * FROM client_details")
@@ -109,35 +46,83 @@ def client_view():
     cursor.close()
     conn.close()
 
-    if not rows:
-        print("No clients found.")
-        return
-
-    print(tabulate(rows, headers="keys", tablefmt="grid"))
+    return jsonify({"status": "success", "data": rows}), 200
 
 
-# Menu Loop
-choice = ""
+# POST /clients — Add a new client record
+@client_bp.route("/", methods=["POST"])
+def add_client():
+    data = request.get_json() or {}
 
-while choice != "5":
-    print("\n-------------------------")
-    print("1. Add a client")
-    print("2. Edit a client")
-    print("3. Delete a client")
-    print("4. View clients")
-    print("5. Exit")
-    choice = input("\nChoice: ")
+    client = data.get("client")
+    company_name = data.get("company_name", "")
+    modes_of_contact = data.get("modes_of_contact", "")
+    system_type = data.get("system_type", "")
+    system_name = data.get("system_name", "")
 
-    if choice == "1":
-        client_details()
-    elif choice == "2":
-        client_edit()
-    elif choice == "3":
-        client_delete()
-    elif choice == "4":
-        client_view()
-    elif choice == "5":
-        print("Exiting...")
-        break
-    else:
-        print("Invalid choice. Please try again.")
+    if not client:
+        return jsonify({"status": "error", "message": "Missing required field: client"}), 400
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        """INSERT INTO client_details
+        (client, company_name, modes_of_contact, system_type, system_name)
+        VALUES (%s, %s, %s, %s, %s)""",
+        (client, company_name, modes_of_contact, system_type, system_name),
+    )
+    conn.commit()
+    new_id = cursor.lastrowid
+    cursor.close()
+    conn.close()
+
+    return jsonify({"status": "success", "message": "Client added", "id": new_id}), 201
+
+
+# PUT /clients/<client_id> — Update one or more client attributes
+@client_bp.route("/<int:client_id>", methods=["PUT"])
+def update_client(client_id):
+    data = request.get_json() or {}
+
+    if not data:
+        return jsonify({"status": "error", "message": "No data provided"}), 400
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    updated_fields = []
+    for col, value in data.items():
+        if col in ALLOWED_COLUMNS:
+            cursor.execute(
+                f"UPDATE client_details SET {col} = %s WHERE ID = %s",
+                (value, client_id),
+            )
+            updated_fields.append(col)
+
+    conn.commit()
+    cursor.close()
+    conn.close()
+
+    if not updated_fields:
+        return jsonify({"status": "error", "message": "No valid columns provided to update"}), 400
+
+    return jsonify({
+        "status": "success",
+        "message": f"Updated fields: {', '.join(updated_fields)}"
+    }), 200
+
+
+# DELETE /clients/<client_id> — Delete a client record and re-sequence IDs
+@client_bp.route("/<int:client_id>", methods=["DELETE"])
+def delete_client(client_id):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM client_details WHERE ID = %s", (client_id,))
+    conn.commit()
+    cursor.close()
+    conn.close()
+
+    # Re-sequence IDs after deletion
+    reset_ids()
+
+    return jsonify({"status": "success", "message": f"Client {client_id} deleted and IDs reordered"}), 200
